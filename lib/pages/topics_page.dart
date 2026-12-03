@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../channels.dart';
 import '../format.dart';
 import '../widgets/copyable_text.dart';
+import '../widgets/date_scrubber.dart';
 import '../widgets/status_views.dart';
 import '../widgets/workflow.dart';
 import 'search_page.dart';
@@ -22,6 +23,7 @@ class _TopicsPageState extends State<TopicsPage> {
   List<Map<Object?, Object?>> topics = const [];
   String? error;
   int _refreshRequest = 0;
+  final _scrollController = ScrollController();
 
   @override
   void initState() {
@@ -33,6 +35,7 @@ class _TopicsPageState extends State<TopicsPage> {
   @override
   void dispose() {
     workflowActivity.removeListener(refresh);
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -80,78 +83,139 @@ class _TopicsPageState extends State<TopicsPage> {
         ),
       ],
     ),
-    body: RefreshIndicator(
+    body: DateNavigatorView<Map<Object?, Object?>>(
+      controller: _scrollController,
+      items: topics,
+      timestampOf: (topic) =>
+          (topic['lastSeen'] as int?) ?? (topic['firstSeen'] as int?) ?? 0,
+      itemNoun: 'topic',
       onRefresh: refresh,
-      child: ListView(
-        padding: const EdgeInsets.all(20),
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ValueListenableBuilder(
             valueListenable: workflowActivity,
             builder: (context, activity, _) =>
                 WorkflowBanner(activity: activity),
           ),
-          const Text(
+          Text(
             'Recurring subjects are grouped here while every separate occurrence keeps its own time range.',
-          ),
-          if (error != null) ErrorText(message: error!),
-          const SizedBox(height: 12),
-          if (topics.isEmpty)
-            const EmptyState(
-              icon: Icons.topic_outlined,
-              title: 'No topics yet.',
-              message: 'Transcribe recordings, then run Summarize.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-          for (final topic in topics)
-            Card(
-              child: ExpansionTile(
-                leading: const Icon(Icons.topic_outlined),
-                title: Text(topic['title'] as String),
-                subtitle: Text(
-                  '${formatShortTimestamp(topic['firstSeen'] as int)} – '
-                  '${formatShortTimestamp(topic['lastSeen'] as int)}',
+          ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: ErrorText(message: error!),
+            ),
+          const SizedBox(height: 12),
+        ],
+      ),
+      emptyState: const EmptyState(
+        icon: Icons.topic_outlined,
+        title: 'No topics yet.',
+        message: 'Transcribe recordings, then run Summarize.',
+      ),
+      itemBuilder: (context, topic, _) {
+        final episodes = topic['episodes'] as List<Object?>? ?? const [];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                child: const Icon(Icons.topic_outlined, size: 20),
+              ),
+              title: Text(
+                topic['title'] as String,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${formatShortTimestamp(topic['firstSeen'] as int)} – '
+                      '${formatShortTimestamp(topic['lastSeen'] as int)}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (episodes.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${episodes.length}',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CopyableText(
+                  topic['description'] as String,
+                  label: 'Description',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(height: 1.45),
+                ),
+                if (_isNotEmpty(topic['description']))
+                  const SizedBox(height: 16),
+                if (_isNotEmpty(topic['currentSummary'])) ...[
+                  Text(
+                    'Consolidated summary',
+                    style: _sectionHeaderStyle(context),
+                  ),
+                  const SizedBox(height: 8),
                   CopyableText(
-                    topic['description'] as String,
-                    label: 'Description',
+                    topic['currentSummary'] as String,
+                    label: 'Consolidated summary',
                     style: Theme.of(
                       context,
                     ).textTheme.bodyMedium?.copyWith(height: 1.45),
                   ),
-                  if (_isNotEmpty(topic['description']))
-                    const SizedBox(height: 16),
-                  if (_isNotEmpty(topic['currentSummary'])) ...[
-                    Text(
-                      'Consolidated summary',
-                      style: _sectionHeaderStyle(context),
-                    ),
-                    const SizedBox(height: 8),
-                    CopyableText(
-                      topic['currentSummary'] as String,
-                      label: 'Consolidated summary',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(height: 1.45),
-                    ),
-                  ],
-                  const Divider(height: 28),
-                  if ((topic['episodes'] as List<Object?>? ?? const [])
-                      .isNotEmpty) ...[
-                    Text('Occurrences', style: _sectionHeaderStyle(context)),
-                    const SizedBox(height: 4),
-                  ],
-                  for (final rawEpisode
-                      in (topic['episodes'] as List<Object?>? ?? const []))
-                    _EpisodeTile(
-                      episode: Map<Object?, Object?>.from(rawEpisode! as Map),
-                    ),
                 ],
-              ),
+                const Divider(height: 28),
+                if (episodes.isNotEmpty) ...[
+                  Text('Occurrences', style: _sectionHeaderStyle(context)),
+                  const SizedBox(height: 4),
+                ],
+                for (final rawEpisode in episodes)
+                  _EpisodeTile(
+                    episode: Map<Object?, Object?>.from(rawEpisode! as Map),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+        );
+      },
     ),
   );
 }

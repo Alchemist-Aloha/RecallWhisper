@@ -69,7 +69,10 @@ class _TodosPageState extends State<TodosPage> {
         <String, Object>{'id': item.id, 'completed': completed},
       );
       if (!mounted) return;
-      setState(() => todos = _fromList(values));
+      setState(() {
+        todos = _fromList(values);
+        error = null;
+      });
     } on PlatformException catch (exception) {
       if (mounted) setState(() => error = exception.message);
     }
@@ -82,7 +85,10 @@ class _TodosPageState extends State<TodosPage> {
         <String, Object>{'id': item.id},
       );
       if (!mounted) return;
-      setState(() => todos = _fromList(values));
+      setState(() {
+        todos = _fromList(values);
+        error = null;
+      });
     } on PlatformException catch (exception) {
       if (mounted) setState(() => error = exception.message);
     }

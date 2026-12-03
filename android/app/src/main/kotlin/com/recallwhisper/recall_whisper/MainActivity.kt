@@ -519,18 +519,30 @@ class MainActivity : FlutterActivity() {
                     runOnUiThread { result.success(values) }
                 }
                 "addTodo" -> databaseExecutor.execute {
-                    val dao = RecorderDatabase.get(this).segments()
-                    val text = ((call.arguments as Map<*, *>)["text"] as String).trim()
-                    if (!text.isBlank()) {
-                        dao.insertTodo(
-                            TodoItem(
-                                todoId = "todo_" + java.util.UUID.randomUUID(),
-                                text = text,
-                                createdAtUtcMs = System.currentTimeMillis(),
-                            ),
-                        )
+                    runCatching {
+                        val dao = RecorderDatabase.get(this).segments()
+                        val text = call.argument<String>("text")?.trim().orEmpty()
+                        if (text.isNotBlank()) {
+                            dao.insertTodo(
+                                TodoItem(
+                                    todoId = "todo_" + java.util.UUID.randomUUID(),
+                                    text = text,
+                                    createdAtUtcMs = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                        dao.todos().map(::todoMap)
+                    }.onSuccess { values ->
+                        runOnUiThread { result.success(values) }
+                    }.onFailure { error ->
+                        runOnUiThread {
+                            result.error(
+                                "todo_add_failed",
+                                error.message ?: "Could not add this todo.",
+                                null,
+                            )
+                        }
                     }
-                    runOnUiThread { result.success(dao.todos().map(::todoMap)) }
                 }
                 "setTodoCompleted" -> databaseExecutor.execute {
                     runCatching {
@@ -554,9 +566,24 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "deleteTodo" -> databaseExecutor.execute {
-                    val dao = RecorderDatabase.get(this).segments()
-                    dao.deleteTodo(call.argument<String>("id")!!)
-                    runOnUiThread { result.success(dao.todos().map(::todoMap)) }
+                    runCatching {
+                        val id = requireNotNull(call.argument<String>("id")?.takeIf { it.isNotBlank() }) {
+                            "Missing todo id."
+                        }
+                        val dao = RecorderDatabase.get(this).segments()
+                        dao.deleteTodo(id)
+                        dao.todos().map(::todoMap)
+                    }.onSuccess { values ->
+                        runOnUiThread { result.success(values) }
+                    }.onFailure { error ->
+                        runOnUiThread {
+                            result.error(
+                                "todo_delete_failed",
+                                error.message ?: "Could not delete this todo.",
+                                null,
+                            )
+                        }
+                    }
                 }
                 "extractTodos" -> databaseExecutor.execute {
                     val dao = RecorderDatabase.get(this).segments()

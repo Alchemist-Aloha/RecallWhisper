@@ -7,6 +7,7 @@ import '../channels.dart';
 import '../format.dart';
 import '../markdown_export.dart';
 import '../widgets/copyable_text.dart';
+import '../widgets/date_scrubber.dart';
 import '../widgets/status_views.dart';
 import '../widgets/workflow.dart';
 import 'search_page.dart';
@@ -352,227 +353,171 @@ class _TimelinePageState extends State<TimelinePage> {
               ),
             )
           : null,
-      body: RefreshIndicator(
+      body: DateNavigatorView<Map<Object?, Object?>>(
+        controller: _scrollController,
+        items: items,
+        timestampOf: (item) => (item['startedAt'] as int?) ?? 0,
+        itemNoun: 'session',
         onRefresh: refresh,
-        child: Scrollbar(
-          controller: _scrollController,
-          thumbVisibility: true,
-          interactive: true,
-          child: ListView(
-            controller: _scrollController,
-            padding: const EdgeInsets.all(20),
-            children: [
-              ValueListenableBuilder(
-                valueListenable: workflowActivity,
-                builder: (context, activity, _) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    WorkflowBanner(activity: activity),
-                    Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.playlist_play,
-                                  size: 18,
-                                  color: Theme.of(context).colorScheme.primary,
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ValueListenableBuilder(
+              valueListenable: workflowActivity,
+              builder: (context, activity, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  WorkflowBanner(activity: activity),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.playlist_play,
+                                size: 18,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Queue processing',
+                                  style: Theme.of(context).textTheme.titleSmall,
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Queue processing',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleSmall,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Tooltip(
+                                      message: activity.transcribing
+                                          ? 'Stop transcription'
+                                          : 'Transcribe pending',
+                                      child: FilledButton.icon(
+                                        onPressed: () => activity.transcribing
+                                            ? stop('stopTranscription')
+                                            : run('transcribeNow'),
+                                        icon: Icon(
+                                          activity.transcribing
+                                              ? Icons.stop
+                                              : Icons.graphic_eq,
+                                        ),
+                                        label: Text(
+                                          activity.transcribing
+                                              ? 'Stop transcript'
+                                              : 'Transcribe',
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Tooltip(
-                                        message: activity.transcribing
-                                            ? 'Stop transcription'
-                                            : 'Transcribe pending',
-                                        child: FilledButton.icon(
-                                          onPressed: () => activity.transcribing
-                                              ? stop('stopTranscription')
-                                              : run('transcribeNow'),
-                                          icon: Icon(
-                                            activity.transcribing
-                                                ? Icons.stop
-                                                : Icons.graphic_eq,
-                                          ),
-                                          label: Text(
-                                            activity.transcribing
-                                                ? 'Stop transcript'
-                                                : 'Transcribe',
-                                          ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Tooltip(
+                                      message: 'Retry failed transcripts',
+                                      child: OutlinedButton.icon(
+                                        onPressed: () => retryAll(
+                                          'retryFailedTranscriptions',
+                                        ),
+                                        icon: const Icon(
+                                          Icons.refresh,
+                                          size: 18,
+                                        ),
+                                        label: const Text('Retry'),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Tooltip(
+                                      message: activity.summarizing
+                                          ? 'Stop summary'
+                                          : 'Summarize pending',
+                                      child: FilledButton.tonalIcon(
+                                        onPressed: () => activity.summarizing
+                                            ? stop('stopSummary')
+                                            : run('summarizeNow'),
+                                        icon: Icon(
+                                          activity.summarizing
+                                              ? Icons.stop
+                                              : Icons.summarize_outlined,
+                                        ),
+                                        label: Text(
+                                          activity.summarizing
+                                              ? 'Stop summary'
+                                              : 'Summarize',
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Tooltip(
-                                        message: 'Retry failed transcripts',
-                                        child: OutlinedButton.icon(
-                                          onPressed: () => retryAll(
-                                            'retryFailedTranscriptions',
-                                          ),
-                                          icon: const Icon(
-                                            Icons.refresh,
-                                            size: 18,
-                                          ),
-                                          label: const Text('Retry'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Tooltip(
+                                      message: 'Retry failed summaries',
+                                      child: OutlinedButton.icon(
+                                        onPressed: () =>
+                                            retryAll('retryFailedSummaries'),
+                                        icon: const Icon(
+                                          Icons.refresh,
+                                          size: 18,
                                         ),
+                                        label: const Text('Retry'),
                                       ),
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Tooltip(
-                                        message: activity.summarizing
-                                            ? 'Stop summary'
-                                            : 'Summarize pending',
-                                        child: FilledButton.tonalIcon(
-                                          onPressed: () => activity.summarizing
-                                              ? stop('stopSummary')
-                                              : run('summarizeNow'),
-                                          icon: Icon(
-                                            activity.summarizing
-                                                ? Icons.stop
-                                                : Icons.summarize_outlined,
-                                          ),
-                                          label: Text(
-                                            activity.summarizing
-                                                ? 'Stop summary'
-                                                : 'Summarize',
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Tooltip(
-                                        message: 'Retry failed summaries',
-                                        child: OutlinedButton.icon(
-                                          onPressed: () =>
-                                              retryAll('retryFailedSummaries'),
-                                          icon: const Icon(
-                                            Icons.refresh,
-                                            size: 18,
-                                          ),
-                                          label: const Text('Retry'),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: ErrorText(message: error!),
-                ),
-              const SizedBox(height: 12),
-              if (items.isEmpty)
-                const EmptyState(
-                  icon: Icons.notes_outlined,
-                  title: 'No transcripts or summaries yet.',
-                  message:
-                      'Record with the Recorder tab, then transcribe and summarize.',
-                ),
-              for (var index = 0; index < items.length; index++)
-                _TimelineEntry(
-                  last: index == items.length - 1,
-                  child: _TranscriptSummaryCard(
-                    item: items[index],
-                    time: formatTimestamp,
-                    retryTranscription: (id) => retry('retryTranscription', id),
-                    retrySummary: () =>
-                        retry('retrySummary', items[index]['id']! as String),
-                    onDelete: () => deleteTranscript(items[index]),
-                    selecting: _selecting,
-                    selected: _selectedIds.contains(items[index]['id']),
-                    onToggleSelect: () =>
-                        _toggleSelect(items[index]['id']! as String),
-                    onLongPress: () =>
-                        _enterSelection(items[index]['id']! as String),
                   ),
-                ),
-            ],
+                ],
+              ),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: ErrorText(message: error!),
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+        emptyState: const EmptyState(
+          icon: Icons.notes_outlined,
+          title: 'No transcripts or summaries yet.',
+          message:
+              'Record with the Recorder tab, then transcribe and summarize.',
+        ),
+        itemBuilder: (context, item, _) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _TranscriptSummaryCard(
+            item: item,
+            time: formatTimestamp,
+            retryTranscription: (id) => retry('retryTranscription', id),
+            retrySummary: () => retry('retrySummary', item['id']! as String),
+            onDelete: () => deleteTranscript(item),
+            selecting: _selecting,
+            selected: _selectedIds.contains(item['id']),
+            onToggleSelect: () => _toggleSelect(item['id']! as String),
+            onLongPress: () => _enterSelection(item['id']! as String),
           ),
         ),
       ),
     );
   }
-}
-
-class _TimelineEntry extends StatelessWidget {
-  const _TimelineEntry({required this.child, required this.last});
-  final Widget child;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      Positioned(
-        left: 8,
-        top: 18,
-        bottom: last ? null : 0,
-        height: last ? 2 : null,
-        child: Container(
-          width: 2,
-          color: Theme.of(context).colorScheme.outlineVariant,
-        ),
-      ),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 18,
-            height: 18,
-            margin: const EdgeInsets.only(top: 18),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                width: 4,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: child,
-            ),
-          ),
-        ],
-      ),
-    ],
-  );
 }
 
 class _TranscriptSummaryCard extends StatelessWidget {

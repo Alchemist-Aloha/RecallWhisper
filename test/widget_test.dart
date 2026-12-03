@@ -1309,6 +1309,36 @@ void main() {
     expect(find.text('Draft launch email'), findsOneWidget);
   });
 
+  testWidgets('todos page survives a failed delete', (tester) async {
+    final store = seededTodos();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(nativeCommands, (call) async {
+          if (call.method == 'todos') return store;
+          if (call.method == 'deleteTodo') {
+            throw PlatformException(
+              code: 'todo_delete_failed',
+              message: 'Could not delete this todo.',
+            );
+          }
+          return null;
+        });
+    await tester.pumpWidget(const MaterialApp(home: TodosPage()));
+    await tester.pumpAndSettle();
+
+    final doneTile = find.widgetWithText(
+      CheckboxListTile,
+      'Send weekly report',
+    );
+    await tester.tap(
+      find.descendant(of: doneTile, matching: find.byTooltip('Delete')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TodosPage), findsOneWidget);
+    expect(find.text('Could not delete this todo.'), findsOneWidget);
+    expect(find.text('Send weekly report'), findsOneWidget);
+  });
+
   testWidgets('todos page extracts action items from summaries', (
     tester,
   ) async {
@@ -1789,4 +1819,265 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets(
+    'transcripts date selector highlights focused date on scroll and navigates on drag',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final day1 = DateTime(2026, 3, 15, 10, 0);
+      final day2 = DateTime(2026, 3, 12, 10, 0);
+      final day3 = DateTime(2026, 3, 8, 10, 0);
+      final dates = [day1, day1, day2, day2, day3, day3];
+      final timelineItems = <Object>[
+        for (var i = 0; i < dates.length; i++)
+          <String, Object?>{
+            'id': 'ep_$i',
+            'isEpisode': true,
+            'startedAt': dates[i]
+                .subtract(Duration(minutes: i * 10))
+                .millisecondsSinceEpoch,
+            'summary':
+                '{"local_title":"Session $i","summary":"Detailed summary text for session $i to give the card realistic height."}',
+            'summaryState': 'COMPLETE',
+            'segments': <Object>[
+              <String, Object?>{
+                'id': 'seg_$i',
+                'startedAt': dates[i].millisecondsSinceEpoch,
+                'transcript': 'Transcript $i',
+                'transcriptionState': 'COMPLETE',
+              },
+            ],
+          },
+      ];
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeCommands, (call) async {
+            if (call.method == 'timeline') return timelineItems;
+            return null;
+          });
+      workflowActivity.value = (transcribing: false, summarizing: false);
+
+      await tester.pumpWidget(const MaterialApp(home: TimelinePage()));
+      await tester.pumpAndSettle();
+
+      final rail = find.byKey(const Key('date_scrubber_rail'));
+      expect(rail, findsOneWidget);
+
+      // Callout starts hidden while idle.
+      AnimatedOpacity calloutOpacity() => tester.widget<AnimatedOpacity>(
+        find.ancestor(
+          of: find.byKey(const Key('date_scrubber_callout')),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      );
+      expect(calloutOpacity().opacity, 0.0);
+
+      // Scrolling activates the focused date pill.
+      await tester.drag(find.byType(ListView), const Offset(0, -450));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(calloutOpacity().opacity, 1.0);
+
+      // Dragging to the bottom of the date rail jumps to the oldest date.
+      final railRect = tester.getRect(rail);
+      expect(railRect.center.dx, greaterThan(300));
+      final gesture = await tester.startGesture(
+        Offset(railRect.center.dx, railRect.top + 24),
+      );
+      await tester.pump();
+      await gesture.moveTo(Offset(railRect.center.dx, railRect.bottom - 24));
+      await tester.pump();
+
+      expect(calloutOpacity().opacity, 1.0);
+      final calloutRect = tester.getRect(
+        find.byKey(const Key('date_scrubber_callout')),
+      );
+      expect(calloutRect.right, lessThanOrEqualTo(railRect.left));
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('date_scrubber_callout')),
+          matching: find.text('2 sessions'),
+        ),
+        findsOneWidget,
+      );
+
+      await gesture.up();
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      final listView = tester.widget<ListView>(find.byType(ListView));
+      expect(listView.controller!.offset, greaterThan(0));
+      expect(find.text('Session 5'), findsOneWidget);
+      expect(calloutOpacity().opacity, 0.0);
+    },
+  );
+
+  testWidgets(
+    'topics page groups by date and navigates via date selector drag',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final day1 = DateTime(2026, 4, 20, 14, 0);
+      final day2 = DateTime(2026, 4, 15, 14, 0);
+      final day3 = DateTime(2026, 4, 10, 14, 0);
+      final dates = [day1, day1, day2, day2, day3, day3];
+      final topicItems = <Object>[
+        for (var i = 0; i < dates.length; i++)
+          <String, Object>{
+            'id': 'top_$i',
+            'title': 'Topic $i',
+            'description': 'Description for topic $i.',
+            'currentSummary': 'Consolidated summary for topic $i.',
+            'firstSeen': dates[i]
+                .subtract(const Duration(hours: 1))
+                .millisecondsSinceEpoch,
+            'lastSeen': dates[i].millisecondsSinceEpoch,
+            'episodes': <Object>[
+              <String, Object>{
+                'id': 'ep_$i',
+                'startedAt': dates[i].millisecondsSinceEpoch,
+                'endedAt': dates[i]
+                    .add(const Duration(minutes: 15))
+                    .millisecondsSinceEpoch,
+                'title': 'Episode $i',
+                'summary': '{"summary":"Summary $i"}',
+                'status': 'COMPLETE',
+              },
+            ],
+          },
+      ];
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeCommands, (call) async {
+            if (call.method == 'topics') return topicItems;
+            return null;
+          });
+      workflowActivity.value = (transcribing: false, summarizing: false);
+
+      await tester.pumpWidget(const MaterialApp(home: TopicsPage()));
+      await tester.pumpAndSettle();
+
+      final rail = find.byKey(const Key('date_scrubber_rail'));
+      expect(rail, findsOneWidget);
+
+      final railRect = tester.getRect(rail);
+      final gesture = await tester.startGesture(
+        Offset(railRect.center.dx, railRect.top + 24),
+      );
+      await tester.pump();
+      await gesture.moveTo(Offset(railRect.center.dx, railRect.bottom - 24));
+      await tester.pump();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('date_scrubber_callout')),
+          matching: find.text('2 topics'),
+        ),
+        findsOneWidget,
+      );
+
+      await gesture.up();
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(find.text('Topic 5'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'date selector converges stably on long variable-height transcript lists',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      // 60 sessions across 20 dates with variable summary lengths.
+      final baseDay = DateTime(2026, 6, 30, 12, 0);
+      final timelineItems = <Object>[];
+      var idCounter = 0;
+      for (var day = 0; day < 20; day++) {
+        final date = baseDay.subtract(Duration(days: day));
+        for (var j = 0; j < 3; j++) {
+          final id = idCounter++;
+          final filler = day.isEven
+              ? 'Long summary paragraph repeated to create variable card heights across dates. ' *
+                    4
+              : 'Short note.';
+          timelineItems.add(<String, Object?>{
+            'id': 'ep_$id',
+            'isEpisode': true,
+            'startedAt': date
+                .subtract(Duration(minutes: j * 15))
+                .millisecondsSinceEpoch,
+            'summary':
+                '{"local_title":"Day $day Session $j","summary":"$filler"}',
+            'summaryState': 'COMPLETE',
+            'segments': <Object>[
+              <String, Object?>{
+                'id': 'seg_$id',
+                'startedAt': date.millisecondsSinceEpoch,
+                'transcript': 'Transcript $id',
+                'transcriptionState': 'COMPLETE',
+              },
+            ],
+          });
+        }
+      }
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeCommands, (call) async {
+            if (call.method == 'timeline') return timelineItems;
+            return null;
+          });
+      workflowActivity.value = (transcribing: false, summarizing: false);
+
+      await tester.pumpWidget(const MaterialApp(home: TimelinePage()));
+      await tester.pumpAndSettle();
+
+      final rail = find.byKey(const Key('date_scrubber_rail'));
+      final railRect = tester.getRect(rail);
+
+      // Drag to the middle date (~day 10).
+      final midGesture = await tester.startGesture(
+        Offset(railRect.center.dx, railRect.top + 20),
+      );
+      await tester.pump();
+      await midGesture.moveTo(Offset(railRect.center.dx, railRect.center.dy));
+      await tester.pump();
+      await midGesture.up();
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Day 10 Session'), findsWidgets);
+
+      // Drag to the bottom date (day 19).
+      final endGesture = await tester.startGesture(
+        Offset(railRect.center.dx, railRect.center.dy),
+      );
+      await tester.pump();
+      await endGesture.moveTo(Offset(railRect.center.dx, railRect.bottom - 20));
+      await tester.pump();
+      await endGesture.up();
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Day 19 Session'), findsWidgets);
+
+      // Drag back to the top date (day 0).
+      final topGesture = await tester.startGesture(
+        Offset(railRect.center.dx, railRect.bottom - 20),
+      );
+      await tester.pump();
+      await topGesture.moveTo(Offset(railRect.center.dx, railRect.top + 16));
+      await tester.pump();
+      await topGesture.up();
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Day 0 Session 0'), findsOneWidget);
+    },
+  );
 }
